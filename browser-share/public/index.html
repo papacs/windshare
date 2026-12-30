@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>轻传 · 浏览器直传文件</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f2;color:#163e37;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;min-height:100vh;background-image:radial-gradient(circle at 80% 10%,#d9f2e3,transparent 42%)}header,main{width:min(94%,650px);margin:auto}header,.row,nav{display:flex;align-items:center;gap:10px}header{padding:32px 6px;justify-content:space-between}strong{font-size:21px}small,p{color:#547269}small{font-size:13px}main{text-align:center;padding:4vh 0}h1{font-size:clamp(28px,5vw,39px);letter-spacing:-1px;margin:0}p{margin:8px 0 22px}article{background:white;border-radius:26px;padding:24px;box-shadow:0 15px 55px #2249370c;border:1px solid #dce6dd}button,input,a{font:inherit}button,a{border:0;border-radius:12px;background:#136951;color:white;font-weight:600;padding:12px 20px;cursor:pointer;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}button:hover,a:hover{filter:brightness(.95)}nav{background:#f0f4f1;border-radius:14px;padding:4px;margin-bottom:20px}nav button{flex:1;color:#51736a;background:none;padding:10px}nav [aria-selected=true]{color:#115a49;background:white;box-shadow:0 2px 5px #173f3614}#drop{width:100%;background:#f4fbf7;border:2px dashed #97ccad;color:inherit;border-radius:19px;padding:44px 8px}#drop:hover,.drag #drop{background:#d3f6df;border-color:#167858}svg{display:block;margin:0 auto 14px}#drop b{font-size:21px;display:block}#drop small{display:block;font-weight:400;margin:7px 0 20px}#drop span{background:#136951;color:white;padding:12px 29px;border-radius:12px;display:inline-block}input{padding:13px;border:1px solid #acc9ba;border-radius:12px;width:100%;min-width:0}#receive button{width:100%;margin-top:12px}canvas{max-width:100%;image-rendering:pixelated}#copy{white-space:nowrap}#list{text-align:left;max-height:38vh;overflow:auto}.file{padding:13px 0;border-bottom:1px solid #e4ece6}.file div{flex:1;min-width:0;overflow-wrap:anywhere}.file button,.file a{padding:8px 14px;white-space:nowrap}.file small{display:block}progress{width:100%;accent-color:#147b56;height:10px}#status{margin:16px 0 0;white-space:pre-line;overflow-wrap:anywhere}#reset{margin-top:18px;background:#edf5f0;color:#23634d}footer{padding:18px;color:#55786d;font-size:13px}button,input{touch-action:manipulation}[hidden]{display:none!important}
+@media(max-width:560px){header{padding:16px 5px}main{padding:2vh 0}article{padding:15px;border-radius:20px}#drop{padding:32px 5px}input{font-size:16px}p{font-size:14px}#copy{padding:12px}footer{padding:15px 5px}}
+</style>
+<header><strong>↗ 轻传</strong><small>share.heyluckyme.com</small></header>
+<main><h1>文件，从这台传到那台</h1><p>电脑和手机都能用，无需安装。传输时请保持两边网页打开。</p>
+<article>
+<nav><button id="sendTab" aria-selected="true">发送文件</button><button id="recvTab" aria-selected="false">接收文件</button></nav>
+<section id="send"><input id="picker" type="file" multiple hidden>
+<button id="drop"><svg width="86" height="72" viewBox="0 0 86 72" fill="none" aria-hidden="true"><rect x="10" y="15" width="49" height="49" rx="10" transform="rotate(-12 10 15)" fill="#b1e6c9"/><rect x="26" y="12" width="48" height="55" rx="10" fill="white" stroke="#237456" stroke-width="3"/><path d="M50 53V26m-11 11 11-11 11 11" stroke="#237456" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg><b>点这里，或把文件拖进来</b><small>可多选 · 自动生成链接和二维码</small><span>选择文件</span></button></section>
+<section id="receive" hidden><input id="address" placeholder="粘贴轻传分享链接" aria-label="分享链接" type="url"><button id="join">连接发送方</button><p>也可以用手机相机扫描对方的二维码。</p></section>
+<section id="share" hidden><canvas id="qr" aria-label="分享二维码"></canvas><div class="row"><input readonly id="url" aria-label="分享网址"><button id="copy">复制链接</button></div><small>仅供一台设备连接，请只发给信任的人。</small></section>
+<div id="status" role="status" aria-live="polite"></div><div id="list"></div>
+<button id="reset" hidden>结束分享</button></article>
+<footer>WebRTC 加密直连 · 文件不上传云端<br>请保持屏幕亮起，切换应用可能中断传输。</footer></main>
+<script src="/qr.js"></script><script src="/app.js"></script>
+</html>
