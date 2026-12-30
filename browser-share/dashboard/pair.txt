@@ -1,0 +1,56 @@
+    const owner=sender?hex(random(16)):undefined
+    const api=async(op,data)=>{
+      const r=await fetch('/pair',{method:'POST',cache:'no-store',keepalive:op==='delete',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:room,owner,op,data})})
+      if(!r.ok)throw Error(String(r.status))
+      return r.text()
+    }
+    async function encrypt(desc){
+      const iv=random(12)
+      const payload=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(desc.type)},aes,enc.encode(JSON.stringify(desc)))
+      return btoa(String.fromCharCode(...iv,...new Uint8Array(payload)))
+    }
+    async function decrypt(s,type){
+      const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+      return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc.encode(type)},aes,b.slice(12))))
+    }
+    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+    const gather=async desc=>{
+      await pc.setLocalDescription(desc)
+      for(let i=0;i<45&&pc.iceGatheringState!=='complete';i++)await sleep(100)
+      return encrypt(pc.localDescription)
+    }
+    pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]})
+    pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail(network)}
+    pc.ondatachannel=e=>setup(e.channel)
+    stay()
+    if(sender){
+      setup(pc.createDataChannel('files'))
+      await api('offer',await gather(await pc.createOffer()))
+      let removed=false
+      cleanup=()=>{if(!removed){removed=true;api('delete').catch(()=>{})}}
+      window.addEventListener('pagehide',cleanup,{once:true})
+      clearTimeout(timer)
+      const link=location.origin+'/#s='+key
+      $('url').value=link;qr(link);$('share').hidden=false
+      say('等待对方打开链接 · 10 分钟内有效')
+      const expires=Date.now()+600000
+      for(let i=0;!stopped&&Date.now()<expires;i++){
+        await sleep(i<20?1500:4000)
+        if(stopped)return
+        const answer=await api('poll')
+        if(!answer)continue
+        $('share').hidden=true
+        if(!connected){deadline();say('正在直连…')}
+        await pc.setRemoteDescription(await decrypt(answer,'answer'))
+        return
+      }
+      if(!stopped)fail('链接已过期，请重新选择文件。')
+    }else{
+      const offer=await api('read')
+      await pc.setRemoteDescription(await decrypt(offer,'offer'))
+      await api('answer',await gather(await pc.createAnswer()))
+    }
+  }catch(e){
+    if(!connected)fail(({'409':'已有设备接收，请重新分享。','410':'链接已过期或发送方已离线。','503':'配对服务暂不可用，请稍后再试。'})[e.message]||network)
+  }
+}
