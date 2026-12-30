@@ -19,4 +19,4 @@ jobs:
           python3 -m venv /tmp/webtest
           source /tmp/webtest/bin/activate
           pip install aiohttp playwright
-          CHROME=$(which google-chrome) python -u browser-share/test.py
+          SHARE_TEST_URL=https://lucky-share-web.congliu369.workers.dev/ CHROME=$(which google-chrome) python -u browser-share/test.py
