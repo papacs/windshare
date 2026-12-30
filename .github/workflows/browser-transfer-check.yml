@@ -1,0 +1,22 @@
+name: Browser transfer check
+on:
+  push:
+    branches: [browser-share]
+    paths: ['browser-share/**', '.github/workflows/browser-transfer-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'papacs/windshare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv /tmp/webtest
+          source /tmp/webtest/bin/activate
+          pip install aiohttp playwright
+          CHROME=$(which google-chrome) python -u browser-share/test.py
