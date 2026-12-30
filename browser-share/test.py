@@ -1,4 +1,4 @@
-import asyncio,os,tempfile
+import asyncio,os,tempfile,time,hashlib
 from pathlib import Path
 from aiohttp import web
 from playwright.async_api import async_playwright
@@ -60,6 +60,33 @@ async def main():
    await c.get_by_text('校验通过',exact=False).wait_for()
    assert await a.evaluate('document.documentElement.scrollWidth<=innerWidth')
    print('demo verified')
+   await a.close();await c.close()
+   with tempfile.TemporaryDirectory() as folder:
+    path=Path(folder)/'example-108MiB.bin'
+    with path.open('wb') as fp:
+     for _ in range(217):fp.write(os.urandom(512*1024))
+    a=await b.new_page()
+    c=await b.new_page(viewport={'width':390,'height':830},is_mobile=True,has_touch=True)
+    await c.add_init_script('delete window.showSaveFilePicker')
+    await a.goto(os.environ['SHARE_TEST_URL'])
+    await a.set_input_files('#picker',str(path))
+    await a.wait_for_selector('#qr:visible')
+    await c.goto(await a.input_value('#url'))
+    await c.wait_for_selector('.file button')
+    then=time.monotonic()
+    await c.locator('.file button').click()
+    await c.wait_for_selector('.file a',timeout=130000)
+    print('transfer seconds',round(time.monotonic()-then,2),await c.locator('.file small').first.inner_text())
+    await a.get_by_text('已送达',exact=False).wait_for()
+    await a.close()
+    await c.get_by_text('已收齐的文件仍可保存',exact=False).wait_for(timeout=32000)
+    async with c.expect_download(timeout=30000) as d:await c.locator('.file a').click()
+    await c.get_by_text('已请求下载',exact=False).wait_for()
+    target=await (await d.value).path()
+    def digest(f):
+     with f.open('rb') as stream:return hashlib.file_digest(stream,'sha256').digest()
+    assert digest(path)==digest(target)
+    print('108.5 MiB download verified after sender left')
   await b.close()
  await runner.cleanup()
 asyncio.run(main())
