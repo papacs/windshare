@@ -1,6 +1,7 @@
+    let phase=sender?'生成链接':'读取分享'
     const owner=sender?hex(random(16)):undefined
     const api=async(op,data)=>{
-      const r=await fetch('/pair',{method:'POST',cache:'no-store',keepalive:op==='delete',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:room,owner,op,data})})
+      const r=await fetch('/pair',{signal:op==='delete'?undefined:AbortSignal.timeout?.(9000),method:'POST',cache:'no-store',keepalive:op==='delete',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:room,owner,op,data})})
       if(!r.ok)throw Error(String(r.status))
       return r.text()
     }
@@ -16,12 +17,16 @@
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
     const gather=async desc=>{
       await pc.setLocalDescription(desc)
-      for(let i=0;i<45&&pc.iceGatheringState!=='complete';i++)await sleep(100)
+      for(let i=0;i<45&&pc.iceGatheringState!=='complete';i++){
+        if(i>=4&&pc.localDescription.sdp.includes(' typ srflx'))break
+        await sleep(100)
+      }
       return encrypt(pc.localDescription)
     }
     pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]})
     pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail(network)}
     pc.ondatachannel=e=>setup(e.channel)
+    deadline(20000,phase+'超时，请检查网络后重试。')
     stay()
     if(sender){
       setup(pc.createDataChannel('files'))
@@ -29,28 +34,40 @@
       let removed=false
       cleanup=()=>{if(!removed){removed=true;api('delete').catch(()=>{})}}
       window.addEventListener('pagehide',cleanup,{once:true})
+      if(stopped){cleanup();return}
+      phase='等待接收方回应'
       clearTimeout(timer)
       const link=location.origin+'/#s='+key
       $('url').value=link;qr(link);$('share').hidden=false
       say('等待对方打开链接 · 10 分钟内有效')
       const expires=Date.now()+600000
+      let failures=0
       for(let i=0;!stopped&&Date.now()<expires;i++){
-        await sleep(i<20?1500:4000)
+        await sleep(i<20?700:i<55?1500:4000)
         if(stopped)return
-        const answer=await api('poll')
+        let answer
+        try{answer=await api('poll');failures=0}catch(err){
+          if(!['410','409','503'].includes(err.message)&&++failures<=2)continue
+          throw err
+        }
+        if(stopped)return
         if(!answer)continue
         $('share').hidden=true
-        if(!connected){deadline();say('正在直连…')}
+        phase='设备配对'
+        if(!connected){deadline();say('已收到回应，正在建立直连…')}
         await pc.setRemoteDescription(await decrypt(answer,'answer'))
         return
       }
       if(!stopped)fail('链接已过期，请重新选择文件。')
     }else{
       const offer=await api('read')
+      phase='发送配对回应'
+      say('已找到分享，正在交换连接信息…')
       await pc.setRemoteDescription(await decrypt(offer,'offer'))
       await api('answer',await gather(await pc.createAnswer()))
+      if(!connected&&!stopped){deadline();say('已回应，等待发送方建立直连…')}
     }
   }catch(e){
-    if(!connected)fail(({'409':'已有设备接收，请重新分享。','410':'链接已过期或发送方已离线。','503':'配对服务暂不可用，请稍后再试。'})[e.message]||network)
+    if(!connected)fail(({'409':'已有设备接收，请重新分享。','410':'链接已过期或发送方已离线。','503':'配对服务暂不可用，请稍后再试。'})[e.message]||phase+'失败，请检查网络后重新分享。')
   }
 }
