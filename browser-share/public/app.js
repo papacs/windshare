@@ -42,15 +42,19 @@ async function stay(){
 document.onvisibilitychange=()=>{if(wake?.released)wake=null;stay()}
 function fail(msg){
   if(stopped)return
+  if(active){
+    const f=files[active.i]
+    msg=(sender?'发送中断':'接收中断')+' · '+size(active.n)+' / '+size(f.size)+'\n'+(msg===network?'两台设备的直连已断开。':msg)
+  }else if(connected&&msg===network)msg='直连已断开，请重新分享。'
   stopped=true;clearTimeout(timer);wake?.release()
   if(active?.sink)active.sink.abort().catch(()=>{})
   active=null;ws?.close();pc?.close();$('share').hidden=true
   for(const r of rows)r.btn.disabled=true
   say(msg);$('reset').textContent='返回首页'
 }
-const network='未能直连。请两边都保持页面打开，尝试换到同一 Wi-Fi 或切换网络后重新分享。'
+const network='设备直连失败，文件尚未开始传输。请在系统浏览器打开，尝试同一 Wi-Fi 或换网络重试。'
 function guard(fn){return e=>{sequence=sequence.then(()=>{if(!stopped)return fn(e)}).catch(()=>fail('连接或文件读写失败，请重新分享。'))}}
-function deadline(){clearTimeout(timer);timer=setTimeout(()=>fail(network),35000)}
+function deadline(ms=20000,msg=network){clearTimeout(timer);timer=setTimeout(()=>fail(msg),ms)}
 async function start(selection,key){
   if(selection&&!selection.length)return
   sender=!!selection;files=selection||[]
@@ -156,13 +160,27 @@ function progress(n){
   a.last=now;r.bar.value=a.n/Math.max(1,f.size)
   r.label.textContent=Math.floor(100*r.bar.value)+'% · '+size(a.n)+' / '+size(f.size)+' · '+size(a.n*1000/Math.max(1,now-a.start))+'/s'
 }
+function drain(){
+  if(ch.bufferedAmount<=2097152)return
+  return new Promise((resolve,reject)=>{
+    const done=()=>{ch.removeEventListener('bufferedamountlow',done);ch.removeEventListener('close',done);ch.readyState==='open'?resolve():reject(Error())}
+    ch.addEventListener('bufferedamountlow',done)
+    ch.addEventListener('close',done)
+    if(ch.bufferedAmount<=ch.bufferedAmountLowThreshold||ch.readyState!=='open')done()
+  })
+}
 async function pump(i){
   const f=files[i];begin(i)
-  for(let p=0;p<f.size;p+=16384){
-    while(ch.bufferedAmount>524288&&!stopped)await new Promise(r=>setTimeout(r,12))
-    if(stopped)return
-    const b=await f.slice(p,p+16384).arrayBuffer()
-    ch.send(b);progress(b.byteLength)
+  ch.bufferedAmountLowThreshold=524288
+  const chunk=Math.min(pc.sctp?.maxMessageSize||16384,65536)
+  for(let p=0;p<f.size;p+=1048576){
+    const block=await f.slice(p,p+1048576).arrayBuffer()
+    for(let j=0;j<block.byteLength;j+=chunk){
+      if(ch.bufferedAmount>2097152)await drain()
+      if(stopped)return
+      const bytes=new Uint8Array(block,j,Math.min(chunk,block.byteLength-j))
+      ch.send(bytes);progress(bytes.byteLength)
+    }
   }
   send({end:i})
 }
