@@ -42,7 +42,9 @@ async function stay(){
 document.onvisibilitychange=()=>{if(wake?.released)wake=null;stay()}
 function fail(msg){
   if(stopped)return
-  if(active){
+  if(!active&&rows.some(r=>r.finished)){
+    msg=sender?'连接已结束，已送达的文件不受影响。':rows.some(r=>r.local)?'连接已结束，已收齐的文件仍可保存。请确认下载完成后再离开。':'连接已结束，已保存的文件不受影响。'
+  }else if(active){
     const f=files[active.i]
     msg=(sender?'发送中断':'接收中断')+' · '+size(active.n)+' / '+size(f.size)+'\n'+(msg===network?'两台设备的直连已断开。':msg)
   }else if(connected&&msg===network)msg='直连已断开，请重新分享。'
@@ -140,6 +142,7 @@ async function request(i){
   let sink
   try{
     if(window.showSaveFilePicker){
+      say('请选择保存位置，确认后开始接收。')
       const handle=await showSaveFilePicker({suggestedName:f.name.replace(/[\\/:*?"<>|]/g,'_')})
       sink=await handle.createWritable()
     }else if(retained+f.size>bufferLimit){
@@ -150,7 +153,7 @@ async function request(i){
   }catch(e){lock(false);say(e.name==='AbortError'?'已取消保存，可重新选择。':'无法写入，请更换保存位置或浏览器。')}
 }
 function begin(i,sink){
-  active={i,sink,parts:[],n:0,start:performance.now(),last:0}
+  active={i,sink,pending:0,parts:[],n:0,start:performance.now(),last:0}
   rows[i].bar.hidden=false;rows[i].bar.value=0;say(sender?'正在发送…':'正在接收…')
 }
 function progress(n){
@@ -182,19 +185,54 @@ async function pump(i){
       ch.send(bytes);progress(bytes.byteLength)
     }
   }
-  send({end:i})
+  if(!stopped){send({end:i});say('等待对方确认收齐…')}
+}
+function elapsed(a){
+  const sec=Math.max(.01,(performance.now()-a.start)/1000)
+  return ' · '+sec.toFixed(1)+' 秒 · '+size(a.n/sec)+'/s'
+}
+async function flush(a){
+  if(!a.pending)return
+  const one=new Blob(a.parts)
+  a.parts=[];a.pending=0
+  await a.sink.write(one)
+}
+function saveOptions(r,f,a,file){
+  const tip=document.createElement('small')
+  a.onclick=()=>{
+    a.textContent='再次保存'
+    tip.textContent='已请求下载，请查看浏览器的「下载」记录。'+(/\.apk$/i.test(f.name)?'部分浏览器会拦截 APK，请查看安全提示。':'')+'确认保存前请勿刷新。'
+    say('文件已收齐，浏览器无法确认是否已落盘。')
+  }
+  r.btn.replaceWith(a)
+  r.label.parentNode.append(tip)
+  const payload={files:[file]}
+  if(navigator.share&&navigator.canShare?.(payload)){
+    const share=document.createElement('button')
+    share.textContent='系统分享'
+    share.style.cssText='margin-top:6px;padding:6px 10px;background:#e5f4ea;color:#145745;font-size:14px'
+    share.onclick=async()=>{
+      try{await navigator.share(payload);tip.textContent='已调用系统分享，请在目标应用中确认。'}
+      catch(e){tip.textContent=e.name==='AbortError'?'已取消分享，文件仍可保存。':'当前系统不支持分享此文件，请用保存按钮。'}
+    }
+    tip.after(share)
+  }
 }
 async function message({data}){
   if(typeof data!=='string'){
     if(sender||!active||active.n+data.byteLength>files[active.i].size)throw Error()
-    if(active.sink)await active.sink.write(data)
-    else active.parts.push(data)
+    active.parts.push(data)
+    if(active.sink){
+      active.pending+=data.byteLength
+      if(active.pending>=1048576)await flush(active)
+      if(stopped)return
+    }
     progress(data.byteLength);return
   }
   const m=JSON.parse(data)
   if(sender){
     if(!active&&Number.isInteger(m.get)&&files[m.get])return pump(m.get)
-    if(active&&m.done===active.i){rows[m.done].label.textContent=size(files[m.done].size)+' · 已送达';active=null;say('发送完成，可以继续传输。');return}
+    if(active&&m.done===active.i){rows[m.done].finished=true;rows[m.done].label.textContent=size(files[m.done].size)+' · 已送达'+elapsed(active);active=null;say('发送完成，可以继续传输。');return}
     throw Error()
   }
   if(!rows.length&&typeof m.name==='string'&&m.name.length<=512&&Number.isSafeInteger(m.size)&&m.size>=0&&files.length<100){
@@ -203,16 +241,24 @@ async function message({data}){
   if(m.list&&files.length&&!rows.length){render();say('已直连 · 选择要接收的文件');return}
   if(!active||m.end!==active.i||active.n!==files[m.end].size)throw Error()
   const r=rows[m.end],f=files[m.end]
-  if(active.sink)await active.sink.close()
+  if(active.sink){
+    say('文件已收齐，正在写入所选位置，请勿关闭…')
+    await flush(active)
+    if(stopped)return
+    await active.sink.close()
+    if(stopped)return
+    r.btn.textContent='另存'
+  }
   else {
     const a=document.createElement('a')
-    a.href=URL.createObjectURL(new Blob(active.parts,{type:'application/octet-stream'}))
+    const file=new File(active.parts,f.name,{type:/\.apk$/i.test(f.name)?'application/vnd.android.package-archive':'application/octet-stream'})
+    a.href=URL.createObjectURL(file)
     urls.push(a.href);retained+=f.size;a.download=f.name;a.textContent='保存'
-    r.btn.replaceWith(a)
+    saveOptions(r,f,a,file);r.local=true
   }
-  r.bar.value=1;r.label.textContent=size(f.size)+(active.sink?' · 已保存':' · 已接收')
+  r.finished=true;r.bar.value=1;r.label.textContent=size(f.size)+(active.sink?' · 已保存':' · 已接收')+elapsed(active)
   say(active.sink?'保存完成':'请点击「保存」下载到本机，再关闭页面。')
-  active=null;lock(false);send({done:m.end})
+  active=null;lock(false);if(ch.readyState==='open')send({done:m.end})
 }
 if(/^#s=[a-f0-9]{32}$/.test(location.hash))start(null,location.hash.slice(3))
 else if(location.hash.startsWith('#s=')){tab(false);say('链接不完整，请重新复制。')}
