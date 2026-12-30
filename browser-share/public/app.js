@@ -198,3 +198,4 @@ async function message({data}){
 }
 if(/^#s=[a-f0-9]{32}$/.test(location.hash))start(null,location.hash.slice(3))
 else if(location.hash.startsWith('#s=')){tab(false);say('链接不完整，请重新复制。')}
+window.addEventListener("hashchange",()=>{if(!ws&&/^#s=[a-f0-9]{32}$/.test(location.hash))start(null,location.hash.slice(3))})
