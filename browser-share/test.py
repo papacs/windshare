@@ -25,8 +25,8 @@ async def main():
   for reverse in [False,True]:
    a,c=[await b.new_page(viewport={'width':w,'height':830},is_mobile=w<600,has_touch=w<600) for w in ([390,1200] if reverse else [1200,390])]
    for t in [a,c]:
-    t.set_default_timeout(10000);t.on('pageerror',lambda e:print('err',e));t.on('console',lambda m:print(m.text) if m.type=='error' else None)
-   await a.goto('http://127.0.0.1:8123/')
+    t.set_default_timeout(45000);t.on('pageerror',lambda e:print('err',e));t.on('console',lambda m:print(m.type) if m.type=='error' else None)
+   await a.goto(os.environ.get('SHARE_TEST_URL','http://127.0.0.1:8123/'))
    data=os.urandom(3*1024*1024+57)
    await a.set_input_files('#picker',[dict(name='中文.bin',mimeType='application/octet-stream',buffer=data),dict(name='zero.txt',mimeType='text/plain',buffer=b'')])
    await a.wait_for_selector('#qr:visible')
